@@ -1,0 +1,721 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>NL2SQL Insurance Intelligence Platform — Architecture v3</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    /* Surface */
+    --bg: oklch(0.985 0.003 85);
+    --bg-2: oklch(0.975 0.004 85);
+    --ink: oklch(0.22 0.02 270);
+    --ink-2: oklch(0.42 0.02 270);
+    --ink-3: oklch(0.58 0.015 270);
+    --line: oklch(0.90 0.01 270);
+    --line-2: oklch(0.84 0.012 270);
+    --card: #ffffff;
+
+    /* Layer accents — chroma 0.07, lightness varied */
+    --L0:   oklch(0.62 0.10 245);   --L0-fill: oklch(0.96 0.025 245);
+    --L1:   oklch(0.55 0.12 295);   --L1-fill: oklch(0.96 0.025 295);
+    --L2:   oklch(0.62 0.13 75);    --L2-fill: oklch(0.965 0.035 85);
+    --L3:   oklch(0.55 0.10 150);   --L3-fill: oklch(0.965 0.035 150);
+    --L4:   oklch(0.58 0.12 15);    --L4-fill: oklch(0.965 0.025 15);
+    --L5:   oklch(0.55 0.13 235);   --L5-fill: oklch(0.965 0.03 235);
+    --L6:   oklch(0.62 0.13 55);    --L6-fill: oklch(0.965 0.035 65);
+    --L7:   oklch(0.55 0.10 165);   --L7-fill: oklch(0.965 0.03 165);
+
+    /* Path semantics */
+    --happy:    oklch(0.55 0.16 150);
+    --retry:    oklch(0.58 0.18 25);
+    --escalate: oklch(0.50 0.18 15);
+    --stub:     oklch(0.70 0.01 270);
+    --decision: oklch(0.62 0.13 55);
+  }
+
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0;background:var(--bg);color:var(--ink);font-family:"Inter",system-ui,sans-serif;font-feature-settings:"ss01","cv11"}
+  body{min-height:100vh}
+
+  /* ===== Page chrome ===== */
+  .page{max-width:1680px;margin:0 auto;padding:48px 56px 80px}
+  .header{display:flex;align-items:flex-end;justify-content:space-between;gap:48px;margin-bottom:8px;padding-bottom:24px;border-bottom:1px solid var(--line)}
+  .title-block .eyebrow{font-family:"JetBrains Mono",monospace;font-size:11px;letter-spacing:0.18em;text-transform:uppercase;color:var(--ink-3);margin-bottom:10px}
+  .title-block h1{font-size:32px;line-height:1.1;font-weight:600;letter-spacing:-0.02em;margin:0 0 6px}
+  .title-block h1 .accent{color:var(--L5)}
+  .title-block .sub{font-size:14px;color:var(--ink-2);max-width:680px;line-height:1.5}
+  .meta-block{display:flex;gap:32px;flex-shrink:0}
+  .meta-item{font-family:"JetBrains Mono",monospace;font-size:11px;color:var(--ink-3)}
+  .meta-item b{display:block;color:var(--ink);font-size:13px;font-weight:600;margin-top:2px}
+
+  /* ===== Toolbar ===== */
+  .toolbar{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:20px 0 28px;flex-wrap:wrap}
+  .filter-group{display:flex;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:4px}
+  .filter-btn{display:inline-flex;align-items:center;gap:8px;padding:8px 12px;border-radius:7px;border:none;background:transparent;cursor:pointer;font:inherit;font-size:12.5px;font-weight:500;color:var(--ink-2);transition:all 0.15s}
+  .filter-btn .swatch{width:18px;height:3px;border-radius:2px}
+  .filter-btn:hover{background:var(--bg-2);color:var(--ink)}
+  .filter-btn.active{background:var(--ink);color:#fff}
+  .filter-btn.active .swatch{opacity:0.95}
+  .toolbar-right{display:flex;gap:12px;align-items:center;font-size:12px;color:var(--ink-3)}
+  .toolbar-right kbd{font-family:"JetBrains Mono",monospace;background:var(--card);border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:2px 6px;font-size:11px;color:var(--ink-2)}
+
+  /* ===== Diagram canvas ===== */
+  .diagram{position:relative;background:var(--card);border:1px solid var(--line);border-radius:14px;box-shadow:0 1px 0 rgba(0,0,0,0.02), 0 8px 24px -16px rgba(20,30,60,0.10);overflow-x:auto;overflow-y:hidden}
+  .diagram-inner{position:relative;width:1560px;min-width:1560px;height:1700px}
+  .scroll-hint{display:none;font-size:11px;color:var(--ink-3);font-family:"JetBrains Mono",monospace;margin-bottom:8px;text-align:right}
+  @media (max-width: 1620px){
+    .scroll-hint{display:block}
+  }
+
+  /* SVG overlay for edges sits above lanes but below nodes */
+  .edges{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:5}
+  .edges path{fill:none;stroke-linecap:round;stroke-linejoin:round;transition:opacity 0.25s}
+
+  /* ===== Layers / swimlanes ===== */
+  .lane{position:absolute;left:0;right:0;border-bottom:1px solid var(--line);transition:opacity 0.2s}
+  .lane:last-of-type{border-bottom:none}
+  .lane-label{position:absolute;left:0;top:0;bottom:0;width:160px;padding:14px 18px;display:flex;flex-direction:column;justify-content:flex-start;gap:4px;background:linear-gradient(to right, var(--lane-fill), transparent 95%);border-right:1px dashed var(--line);z-index:2}
+  .lane-num{font-family:"JetBrains Mono",monospace;font-size:10.5px;letter-spacing:0.16em;color:var(--lane-accent);font-weight:600}
+  .lane-name{font-size:14px;font-weight:600;color:var(--ink);letter-spacing:-0.01em;line-height:1.2}
+  .lane-desc{font-size:11.5px;color:var(--ink-3);line-height:1.35;margin-top:2px;font-weight:400}
+  .lane-tag{display:inline-block;align-self:flex-start;font-family:"JetBrains Mono",monospace;font-size:9.5px;font-weight:600;letter-spacing:0.08em;text-transform:uppercase;padding:2px 6px;border-radius:4px;background:var(--lane-accent);color:#fff;margin-top:4px}
+
+  /* ===== Nodes ===== */
+  .node{position:absolute;background:var(--card);border:1px solid var(--node-border, var(--line-2));border-radius:9px;padding:11px 13px;box-shadow:0 1px 0 rgba(0,0,0,0.02), 0 2px 8px -4px rgba(20,30,60,0.08);z-index:10;transition:transform 0.2s, box-shadow 0.2s, opacity 0.25s;cursor:pointer}
+  .node:hover{transform:translateY(-1px);box-shadow:0 1px 0 rgba(0,0,0,0.02), 0 8px 20px -6px rgba(20,30,60,0.18);z-index:20}
+  .node.dim{opacity:0.25}
+  .node .nh{display:flex;align-items:center;gap:7px;margin-bottom:5px}
+  .node .ni{width:18px;height:18px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;background:var(--node-accent, var(--ink));color:#fff;font-size:10px;font-weight:700;font-family:"JetBrains Mono",monospace;flex-shrink:0}
+  .node .nt{font-size:12.5px;font-weight:600;letter-spacing:-0.005em;line-height:1.2}
+  .node .nm{font-family:"JetBrains Mono",monospace;font-size:10px;color:var(--ink-3);margin-bottom:6px;line-height:1.3}
+  .node .nb{font-size:11px;color:var(--ink-2);line-height:1.4}
+  .node .nb .kk{display:inline-block;font-family:"JetBrains Mono",monospace;font-size:10px;background:var(--bg-2);padding:1px 5px;border-radius:3px;color:var(--ink-2);margin:1px 1px 1px 0}
+  .node.stub{background:repeating-linear-gradient(135deg,var(--bg-2) 0 6px, var(--card) 6px 12px);border-style:dashed;border-color:var(--line);opacity:0.65}
+  .node.stub .nt,.node.stub .nm,.node.stub .nb{color:var(--ink-3)}
+  .node.stub .ni{background:var(--stub)}
+
+  /* Decision diamonds */
+  .decision{position:absolute;z-index:11;cursor:pointer;transition:opacity 0.25s}
+  .decision .dwrap{position:relative;display:flex;align-items:center;justify-content:center;width:100%;height:100%}
+  .decision svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+  .decision .dlabel{position:relative;text-align:center;font-size:11px;font-weight:600;color:var(--ink);line-height:1.25;padding:0 14px;z-index:2}
+  .decision .dlabel .ds{display:block;font-family:"JetBrains Mono",monospace;font-size:9.5px;color:var(--ink-3);font-weight:500;margin-top:2px;letter-spacing:0.04em}
+
+  /* Edge labels */
+  .elabel{position:absolute;font-family:"JetBrains Mono",monospace;font-size:9.5px;font-weight:500;color:var(--ink-2);background:var(--card);padding:2px 6px;border-radius:4px;border:1px solid var(--line);z-index:8;white-space:nowrap;letter-spacing:0.02em;transition:opacity 0.25s}
+  .elabel.happy{color:var(--happy);border-color:color-mix(in oklch, var(--happy) 30%, var(--line))}
+  .elabel.retry{color:var(--retry);border-color:color-mix(in oklch, var(--retry) 30%, var(--line))}
+  .elabel.escalate{color:var(--escalate);border-color:color-mix(in oklch, var(--escalate) 30%, var(--line))}
+
+  /* Failure-mode chips (Layer 6 row) */
+  .fm-chip{position:absolute;width:170px;background:var(--card);border:1px solid color-mix(in oklch, var(--retry) 30%, var(--line));border-radius:8px;padding:9px 11px;z-index:10;transition:opacity 0.25s, transform 0.2s, box-shadow 0.2s;cursor:pointer}
+  .fm-chip:hover{transform:translateY(-1px);box-shadow:0 4px 16px -4px rgba(180,60,40,0.22)}
+  .fm-chip .fmt{display:flex;align-items:center;gap:6px;margin-bottom:5px}
+  .fm-chip .fmcode{font-family:"JetBrains Mono",monospace;font-size:9.5px;font-weight:700;color:#fff;background:var(--retry);padding:2px 5px;border-radius:3px;letter-spacing:0.04em}
+  .fm-chip .fmname{font-size:11px;font-weight:600;color:var(--ink);letter-spacing:-0.005em}
+  .fm-chip .fmdesc{font-size:10.5px;color:var(--ink-2);line-height:1.35;margin-bottom:5px}
+  .fm-chip .fmto{font-family:"JetBrains Mono",monospace;font-size:9.5px;color:var(--retry);font-weight:500}
+  .fm-chip .fmto .arr{margin:0 3px}
+
+  /* Marker arrowheads */
+
+  /* ===== Legend ===== */
+  .legend{margin-top:22px;display:grid;grid-template-columns:repeat(4,1fr);gap:14px;padding:18px 22px;background:var(--card);border:1px solid var(--line);border-radius:12px}
+  .legend-item{display:flex;align-items:flex-start;gap:12px}
+  .legend-glyph{flex-shrink:0;width:48px;height:18px;display:flex;align-items:center;justify-content:center}
+  .legend-glyph svg{width:100%;height:100%;overflow:visible}
+  .legend-text{font-size:12px;color:var(--ink)}
+  .legend-text b{display:block;font-size:12.5px;font-weight:600;letter-spacing:-0.005em}
+  .legend-text span{font-size:11px;color:var(--ink-3)}
+
+  /* Footer key */
+  .keyrow{margin-top:14px;display:flex;gap:24px;flex-wrap:wrap;font-size:11.5px;color:var(--ink-3);font-family:"JetBrains Mono",monospace}
+  .keyrow span b{color:var(--ink);font-weight:600}
+
+  /* Detail panel */
+  .detail{position:fixed;right:24px;top:24px;width:340px;max-height:calc(100vh - 48px);overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:0 20px 60px -20px rgba(20,30,60,0.25);padding:20px 22px;z-index:100;transform:translateX(380px);transition:transform 0.28s cubic-bezier(.4,0,.2,1)}
+  .detail.open{transform:translateX(0)}
+  .detail .dx{position:absolute;top:14px;right:14px;width:24px;height:24px;border-radius:6px;border:none;background:var(--bg-2);cursor:pointer;display:flex;align-items:center;justify-content:center;color:var(--ink-2);font-size:14px}
+  .detail h3{margin:0 0 4px;font-size:16px;font-weight:600;letter-spacing:-0.01em;padding-right:30px}
+  .detail .dm{font-family:"JetBrains Mono",monospace;font-size:11px;color:var(--ink-3);margin-bottom:14px;text-transform:uppercase;letter-spacing:0.08em}
+  .detail dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:8px 14px;font-size:12.5px}
+  .detail dt{color:var(--ink-3);font-family:"JetBrains Mono",monospace;font-size:10.5px;text-transform:uppercase;letter-spacing:0.06em;align-self:start;padding-top:2px}
+  .detail dd{margin:0;color:var(--ink);line-height:1.5}
+  .detail .dbody{margin-top:14px;padding-top:14px;border-top:1px solid var(--line);font-size:12.5px;color:var(--ink-2);line-height:1.55}
+
+  /* Path-highlight modes */
+  body[data-focus] .node:not(.in-path){opacity:0.15}
+  body[data-focus] .decision:not(.in-path){opacity:0.15}
+  body[data-focus] .elabel:not(.in-path){opacity:0.15}
+  body[data-focus] .fm-chip:not(.in-path){opacity:0.15}
+  body[data-focus] .edges path:not(.in-path){opacity:0.08}
+  body[data-focus] .edges path.in-path{opacity:1}
+
+  /* Path color filters when focused */
+  body[data-focus="happy"] .edges path.in-path{stroke:var(--happy) !important}
+  body[data-focus="retry"] .edges path.in-path{stroke:var(--retry) !important}
+  body[data-focus="escalate"] .edges path.in-path{stroke:var(--escalate) !important}
+
+  @media print{
+    body{background:white}
+    .toolbar,.detail{display:none}
+    .diagram{box-shadow:none;border:1px solid #ccc}
+  }
+</style>
+</head>
+<body>
+
+<div class="page">
+
+  <header class="header">
+    <div class="title-block">
+      <div class="eyebrow">Architecture · v3 · Production</div>
+      <h1>NL2SQL Insurance Intelligence <span class="accent">Platform</span></h1>
+      <p class="sub">Environmental Line of Business. AWS infrastructure with Claude Sonnet generation and a retry-aware evaluator gate that loops on a four-mode failure taxonomy.</p>
+    </div>
+    <div class="meta-block">
+      <div class="meta-item">Domain<b>Environmental LOB</b></div>
+      <div class="meta-item">Cloud<b>AWS</b></div>
+      <div class="meta-item">Model<b>Claude Sonnet 4</b></div>
+      <div class="meta-item">Threshold<b>0.857</b></div>
+    </div>
+  </header>
+
+  <div class="toolbar">
+    <div class="filter-group" role="tablist" aria-label="Highlight path">
+      <button class="filter-btn active" data-focus="all">All paths</button>
+      <button class="filter-btn" data-focus="happy"><span class="swatch" style="background:var(--happy)"></span>Happy path</button>
+      <button class="filter-btn" data-focus="retry"><span class="swatch" style="background:var(--retry)"></span>Retry loop</button>
+      <button class="filter-btn" data-focus="escalate"><span class="swatch" style="background:var(--escalate)"></span>Escalation</button>
+    </div>
+    <div class="toolbar-right">
+      <span>Click any node for details · Press <kbd>Esc</kbd> to clear</span>
+    </div>
+  </div>
+
+  <div class="scroll-hint">↔ scroll horizontally to see the full architecture</div>
+  <!-- ============================================== DIAGRAM ============================================== -->
+  <div class="diagram">
+    <div class="diagram-inner" id="canvas">
+
+      <!-- ===================== LANES ===================== -->
+      <div class="lane" style="--lane-fill:var(--L0-fill);--lane-accent:var(--L0);top:0;height:130px">
+        <div class="lane-label">
+          <div class="lane-num">LAYER 0</div>
+          <div class="lane-name">User Entry</div>
+          <div class="lane-desc">Underwriter-facing surface</div>
+        </div>
+      </div>
+
+      <div class="lane" style="--lane-fill:var(--L1-fill);--lane-accent:var(--L1);top:130px;height:170px">
+        <div class="lane-label">
+          <div class="lane-num">LAYER 1</div>
+          <div class="lane-name">Ingestion &amp; Pre-processing</div>
+          <div class="lane-desc">Auth · normalisation · session</div>
+        </div>
+      </div>
+
+      <div class="lane" style="--lane-fill:var(--L2-fill);--lane-accent:var(--L2);top:300px;height:200px">
+        <div class="lane-label">
+          <div class="lane-num">LAYER 2</div>
+          <div class="lane-name">Intent Classification</div>
+          <div class="lane-desc">Orchestration · routing</div>
+        </div>
+      </div>
+
+      <div class="lane" style="--lane-fill:var(--L3-fill);--lane-accent:var(--L3);top:500px;height:185px">
+        <div class="lane-label">
+          <div class="lane-num">LAYER 3</div>
+          <div class="lane-name">Domain Specialisation</div>
+          <div class="lane-desc">SQL path · semantic enrichment</div>
+        </div>
+      </div>
+
+      <div class="lane" style="--lane-fill:var(--L4-fill);--lane-accent:var(--L4);top:685px;height:135px">
+        <div class="lane-label">
+          <div class="lane-num">LAYER 4</div>
+          <div class="lane-name">Business Glossary</div>
+          <div class="lane-desc">Synonyms · disambiguation</div>
+        </div>
+      </div>
+
+      <div class="lane" style="--lane-fill:var(--L5-fill);--lane-accent:var(--L5);top:820px;height:200px">
+        <div class="lane-label">
+          <div class="lane-num">LAYER 5</div>
+          <div class="lane-name">NL2SQL Generation</div>
+          <div class="lane-desc">Routing · LLM · guardrails · execution</div>
+        </div>
+      </div>
+
+      <div class="lane" style="--lane-fill:var(--L6-fill);--lane-accent:var(--L6);top:1020px;height:430px">
+        <div class="lane-label">
+          <div class="lane-num">LAYER 6</div>
+          <div class="lane-name">Evaluator + Retry Gate</div>
+          <div class="lane-desc">Threshold-gated quality control</div>
+          <div class="lane-tag">New in v3</div>
+        </div>
+      </div>
+
+      <div class="lane" style="--lane-fill:var(--L7-fill);--lane-accent:var(--L7);top:1450px;height:150px">
+        <div class="lane-label">
+          <div class="lane-num">LAYER 7</div>
+          <div class="lane-name">Final Presentation</div>
+          <div class="lane-desc">Response or graceful escalation</div>
+        </div>
+      </div>
+
+      <!-- ===================== EDGES (SVG) ===================== -->
+      <svg class="edges" viewBox="0 0 1560 1700" preserveAspectRatio="xMidYMid meet">
+        <defs>
+          <marker id="ah-happy" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="var(--happy)"/>
+          </marker>
+          <marker id="ah-flow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="var(--ink-2)"/>
+          </marker>
+          <marker id="ah-retry" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="var(--retry)"/>
+          </marker>
+          <marker id="ah-escalate" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="var(--escalate)"/>
+          </marker>
+          <marker id="ah-stub" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="var(--stub)"/>
+          </marker>
+        </defs>
+
+        <!-- ============= MAIN FLOW (downward) ============= -->
+        <!-- L0 UI -> L1 API GW -->
+        <path data-edge="flow" d="M 740 100 L 740 215" stroke="var(--ink-2)" stroke-width="1.6" marker-end="url(#ah-flow)"/>
+        <!-- L1 API GW -> Preprocessor (lateral) -->
+        <path data-edge="flow" d="M 815 235 L 990 235" stroke="var(--ink-2)" stroke-width="1.6" marker-end="url(#ah-flow)"/>
+        <!-- L1 -> L2 Orchestrator -->
+        <path data-edge="flow" d="M 740 280 L 740 360" stroke="var(--ink-2)" stroke-width="1.6" marker-end="url(#ah-flow)"/>
+
+        <!-- Wait — Orchestrator is on left. Let's redo: Pre-processor sits right; flow goes Pre -> Orchestrator left.
+             We'll instead route: API GW -> Pre -> Orchestrator(left) -> Classifier -> Route Selector -->
+        <!-- API GW -> Preproc (already drawn) -->
+        <!-- Preproc -> Orchestrator -->
+        <path data-edge="flow" d="M 1080 280 C 1080 320 280 320 280 360" stroke="var(--ink-2)" stroke-width="1.6" marker-end="url(#ah-flow)"/>
+
+        <!-- Orchestrator -> Intent Classifier -->
+        <path data-edge="flow" d="M 425 410 L 565 410" stroke="var(--ink-2)" stroke-width="1.6" marker-end="url(#ah-flow)"/>
+        <!-- Classifier -> Route Selector -->
+        <path data-edge="flow" d="M 750 410 L 880 410" stroke="var(--ink-2)" stroke-width="1.6" marker-end="url(#ah-flow)"/>
+
+        <!-- Route Selector -> SQL_METRIC down to Layer 3 LoRA Expert -->
+        <path data-edge="flow happy" class="happy" d="M 985 460 L 985 545" stroke="var(--happy)" stroke-width="2.2" marker-end="url(#ah-happy)"/>
+
+        <!-- Route Selector -> RAG (stub) -->
+        <path data-edge="stub" d="M 1075 410 L 1180 410" stroke="var(--stub)" stroke-width="1.4" stroke-dasharray="4 4" marker-end="url(#ah-stub)"/>
+        <!-- Route Selector -> AGENT (stub, far right) -->
+        <path data-edge="stub" d="M 1075 410 C 1180 410 1280 410 1330 410" stroke="var(--stub)" stroke-width="1.4" stroke-dasharray="4 4" marker-end="url(#ah-stub)"/>
+
+        <!-- L3 LoRA Expert -> Semantic Layer Mapping -->
+        <path data-edge="flow" d="M 740 595 L 845 595" stroke="var(--ink-2)" stroke-width="1.6" marker-end="url(#ah-flow)"/>
+        <!-- Semantic Layer -> down to MetricFlow Router (L5) -->
+        <path data-edge="flow happy" class="happy" d="M 945 645 L 945 870" stroke="var(--happy)" stroke-width="2.2" marker-end="url(#ah-happy)"/>
+
+        <!-- LoRA Expert <-> Glossary (semantic_context) -->
+        <path data-edge="flow" d="M 640 645 C 640 700 950 700 950 740" stroke="var(--ink-2)" stroke-width="1.4" stroke-dasharray="3 4"/>
+
+        <!-- MetricFlow Router -> NL2SQL Engine (fallback) -->
+        <path data-edge="flow" d="M 1050 905 L 1175 905" stroke="var(--ink-2)" stroke-width="1.6" stroke-dasharray="4 3" marker-end="url(#ah-flow)"/>
+        <!-- MetricFlow Router -> Guardrail (metricflow SQL, direct) -->
+        <path data-edge="flow happy" class="happy" d="M 980 965 C 980 1000 1340 1000 1340 940" stroke="var(--happy)" stroke-width="2.2" marker-end="url(#ah-happy)"/>
+        <!-- NL2SQL Engine -> Guardrail -->
+        <path data-edge="flow happy" class="happy" d="M 1295 905 L 1335 905" stroke="var(--happy)" stroke-width="2.2" marker-end="url(#ah-happy)"/>
+        <!-- Guardrail -> Redshift (validated SQL) -->
+        <path data-edge="flow happy" class="happy" d="M 1420 905 C 1455 905 1465 905 1465 905" stroke="var(--happy)" stroke-width="2.2" />
+        <!-- Redshift Executor sits to right; let's draw to it explicitly -->
+
+        <!-- Guardrail reject -> Evaluator (down) -->
+        <path data-edge="flow" d="M 1395 940 C 1395 1000 600 1000 600 1080" stroke="var(--ink-2)" stroke-width="1.4" stroke-dasharray="3 3" marker-end="url(#ah-flow)"/>
+
+        <!-- Redshift -> Evaluator (resultset) -->
+        <path data-edge="flow happy" class="happy" d="M 1470 940 C 1470 1020 600 1020 600 1080" stroke="var(--happy)" stroke-width="2.2" marker-end="url(#ah-happy)"/>
+
+        <!-- ============= EVALUATOR DECISION ============= -->
+        <!-- Evaluator -> Decision diamond -->
+        <path data-edge="flow" d="M 685 1170 L 800 1170" stroke="var(--ink-2)" stroke-width="1.6" marker-end="url(#ah-flow)"/>
+
+        <!-- Decision YES (>=0.857) -> Response Formatter (happy down) -->
+        <path data-edge="happy" class="happy" d="M 925 1170 C 1010 1170 1010 1500 670 1500" stroke="var(--happy)" stroke-width="2.4" marker-end="url(#ah-happy)"/>
+
+        <!-- Decision NO -> spread to FM chips (4 ways) -->
+        <path data-edge="retry" class="retry" d="M 860 1230 L 360 1280" stroke="var(--retry)" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ah-retry)"/>
+        <path data-edge="retry" class="retry" d="M 860 1230 L 565 1280" stroke="var(--retry)" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ah-retry)"/>
+        <path data-edge="retry" class="retry" d="M 860 1230 L 770 1280" stroke="var(--retry)" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ah-retry)"/>
+        <path data-edge="retry" class="retry" d="M 860 1230 L 975 1280" stroke="var(--retry)" stroke-width="1.8" stroke-dasharray="5 4" marker-end="url(#ah-retry)"/>
+
+        <!-- FM chips loop back UP to respective layers (left side bus) -->
+        <!-- FM-1 (BAD_SQL) -> NL2SQL Engine (5.2) -->
+        <path data-edge="retry" class="retry" d="M 280 1340 L 200 1340 L 200 905 L 1175 905" stroke="var(--retry)" stroke-width="1.6" stroke-dasharray="5 4" fill="none" marker-end="url(#ah-retry)"/>
+        <!-- FM-2 (HALLUCINATED_COL) -> Semantic Layer (3.2) -->
+        <path data-edge="retry" class="retry" d="M 485 1340 L 165 1340 L 165 595 L 845 595" stroke="var(--retry)" stroke-width="1.6" stroke-dasharray="5 4" fill="none" marker-end="url(#ah-retry)"/>
+        <!-- FM-3 (WRONG_INTENT) -> Intent Classifier (2.2) -->
+        <path data-edge="retry" class="retry" d="M 690 1340 L 130 1340 L 130 410 L 565 410" stroke="var(--retry)" stroke-width="1.6" stroke-dasharray="5 4" fill="none" marker-end="url(#ah-retry)"/>
+        <!-- FM-4 (EMPTY_RESULT) -> NL2SQL Engine (5.2) -->
+        <path data-edge="retry" class="retry" d="M 895 1340 L 1175 1340 L 1175 905" stroke="var(--retry)" stroke-width="1.6" stroke-dasharray="5 4" fill="none" marker-end="url(#ah-retry)"/>
+
+        <!-- Max retries exceeded -> Max Retry Escalation -->
+        <path data-edge="escalate" class="escalate" d="M 925 1200 C 1180 1200 1280 1170 1320 1170" stroke="var(--escalate)" stroke-width="1.8" marker-end="url(#ah-escalate)"/>
+        <!-- Max Retry -> Escalation Presenter -->
+        <path data-edge="escalate" class="escalate" d="M 1340 1240 L 1340 1500 L 1085 1500" stroke="var(--escalate)" stroke-width="1.8" marker-end="url(#ah-escalate)"/>
+
+        <!-- Response Formatter -> back to UI (approved response, far left) -->
+        <path data-edge="happy" class="happy" d="M 510 1500 L 90 1500 L 90 100 L 670 100" stroke="var(--happy)" stroke-width="2.2" stroke-dasharray="0" marker-end="url(#ah-happy)" fill="none"/>
+        <!-- Escalation Presenter -> back to UI (right edge) -->
+        <path data-edge="escalate" class="escalate" d="M 1085 1485 L 1430 1485 L 1430 80 L 815 80" stroke="var(--escalate)" stroke-width="1.8" marker-end="url(#ah-escalate)" fill="none"/>
+
+      </svg>
+
+      <!-- ===================== NODES ===================== -->
+
+      <!-- LAYER 0 -->
+      <div class="node" data-id="ui" style="--node-accent:var(--L0);--node-border:color-mix(in oklch,var(--L0) 35%, var(--line));left:670px;top:35px;width:155px">
+        <div class="nh"><span class="ni">UI</span><span class="nt">Underwriter UI</span></div>
+        <div class="nm">React · Next.js</div>
+        <div class="nb">NL query input · approved response panel · trace viewer</div>
+      </div>
+
+      <!-- LAYER 1 -->
+      <div class="node" data-id="apigw" style="--node-accent:var(--L1);--node-border:color-mix(in oklch,var(--L1) 35%, var(--line));left:670px;top:170px;width:155px">
+        <div class="nh"><span class="ni">GW</span><span class="nt">API Gateway</span></div>
+        <div class="nm">AWS API GW</div>
+        <div class="nb">JWT auth · rate limit · request schema</div>
+      </div>
+      <div class="node" data-id="preproc" style="--node-accent:var(--L1);--node-border:color-mix(in oklch,var(--L1) 35%, var(--line));left:990px;top:170px;width:175px">
+        <div class="nh"><span class="ni">PP</span><span class="nt">Query Preprocessor</span></div>
+        <div class="nm">Lambda</div>
+        <div class="nb">Normalise · PII strip · attach session ctx</div>
+      </div>
+
+      <!-- LAYER 2 -->
+      <div class="node" data-id="orch" style="--node-accent:var(--L2);--node-border:color-mix(in oklch,var(--L2) 35%, var(--line));left:200px;top:355px;width:225px">
+        <div class="nh"><span class="ni">SF</span><span class="nt">Workflow Orchestrator</span></div>
+        <div class="nm">AWS Step Functions</div>
+        <div class="nb">RetryPolicy <span class="kk">max=3</span> <span class="kk">backoff=1.5x</span><br>Receives failure feedback from Evaluator</div>
+      </div>
+      <div class="node" data-id="classifier" style="--node-accent:var(--L2);--node-border:color-mix(in oklch,var(--L2) 35%, var(--line));left:565px;top:355px;width:185px">
+        <div class="nh"><span class="ni">IC</span><span class="nt">Intent Classifier</span></div>
+        <div class="nm">Claude Haiku</div>
+        <div class="nb"><span class="kk">SQL_METRIC</span> <span class="kk">RAG</span> <span class="kk">GRAPH</span> <span class="kk">AGENT</span> + ambiguity_flag</div>
+      </div>
+
+      <!-- Decision: Route Selector -->
+      <div class="decision" data-id="route" style="left:880px;top:362px;width:190px;height:96px">
+        <svg viewBox="0 0 190 96" preserveAspectRatio="none">
+          <polygon points="95,2 188,48 95,94 2,48" fill="var(--card)" stroke="var(--L2)" stroke-width="1.6"/>
+        </svg>
+        <div class="dwrap">
+          <div class="dlabel">Route Selector<span class="ds">Step Functions Choice</span></div>
+        </div>
+      </div>
+
+      <!-- Stub paths -->
+      <div class="node stub" data-id="rag" style="left:1180px;top:380px;width:130px">
+        <div class="nh"><span class="ni">RG</span><span class="nt">RAG Path</span></div>
+        <div class="nm">Phase 2 stub</div>
+      </div>
+      <div class="node stub" data-id="graph" style="left:1330px;top:380px;width:130px">
+        <div class="nh"><span class="ni">GR</span><span class="nt">Graph Path</span></div>
+        <div class="nm">Phase 3 stub</div>
+      </div>
+      <div class="node stub" data-id="agent" style="left:1330px;top:445px;width:130px">
+        <div class="nh"><span class="ni">AG</span><span class="nt">Agent Path</span></div>
+        <div class="nm">Phase 4 stub</div>
+      </div>
+
+      <!-- LAYER 3 -->
+      <div class="node" data-id="lora" style="--node-accent:var(--L3);--node-border:color-mix(in oklch,var(--L3) 35%, var(--line));left:540px;top:540px;width:200px">
+        <div class="nh"><span class="ni">LX</span><span class="nt">Environmental LoRA Expert</span></div>
+        <div class="nm">SageMaker · Mistral-7B</div>
+        <div class="nb">Maps entities → canonical terms · LOB codes · glossary context</div>
+      </div>
+      <div class="node" data-id="semantic" style="--node-accent:var(--L3);--node-border:color-mix(in oklch,var(--L3) 35%, var(--line));left:845px;top:540px;width:200px">
+        <div class="nh"><span class="ni">SM</span><span class="nt">Semantic Layer Mapping</span></div>
+        <div class="nm">Lambda · Cube.js</div>
+        <div class="nb">Schema whitelist · join graph · YAML manifest injection</div>
+      </div>
+
+      <!-- LAYER 4 -->
+      <div class="node" data-id="glossary" style="--node-accent:var(--L4);--node-border:color-mix(in oklch,var(--L4) 35%, var(--line));left:840px;top:730px;width:240px">
+        <div class="nh"><span class="ni">QB</span><span class="nt">Amazon Q Business Glossary</span></div>
+        <div class="nm">Synonym index · disambiguation rules</div>
+        <div class="nb"><span class="kk">premium → GWP</span> <span class="kk">NWP</span> <span class="kk">Earned</span><br>Consulted by LoRA Expert + Guardrail</div>
+      </div>
+
+      <!-- LAYER 5 -->
+      <div class="decision" data-id="mfrouter" style="left:870px;top:865px;width:180px;height:96px">
+        <svg viewBox="0 0 180 96" preserveAspectRatio="none">
+          <polygon points="90,2 178,48 90,94 2,48" fill="var(--card)" stroke="var(--L5)" stroke-width="1.6"/>
+        </svg>
+        <div class="dwrap">
+          <div class="dlabel">MetricFlow Router<span class="ds">~70-80% resolved</span></div>
+        </div>
+      </div>
+      <div class="node" data-id="nl2sql" style="--node-accent:var(--L5);--node-border:color-mix(in oklch,var(--L5) 35%, var(--line));left:1095px;top:855px;width:200px">
+        <div class="nh"><span class="ni">EN</span><span class="nt">NL2SQL Engine</span></div>
+        <div class="nm">Claude Sonnet 4 via Portkey</div>
+        <div class="nb">Fallback for novel/complex queries · failure context injected on retry</div>
+      </div>
+      <div class="node" data-id="guardrail" style="--node-accent:var(--L5);--node-border:color-mix(in oklch,var(--L5) 35%, var(--line));left:1335px;top:855px;width:155px">
+        <div class="nh"><span class="ni">G6</span><span class="nt">Guardrail Engine</span></div>
+        <div class="nm">Lambda · 6 checks</div>
+        <div class="nb"><span class="kk">G1 col</span> <span class="kk">G2 table</span> <span class="kk">G3 join</span> <span class="kk">G4 agg</span> <span class="kk">G5 filter</span> <span class="kk">G6 SQLi</span></div>
+      </div>
+      <div class="node" data-id="redshift" style="--node-accent:var(--L5);--node-border:color-mix(in oklch,var(--L5) 35%, var(--line));left:1335px;top:960px;width:155px">
+        <div class="nh"><span class="ni">RS</span><span class="nt">Redshift Executor</span></div>
+        <div class="nm">AWS Redshift</div>
+        <div class="nb">gold env_lob schema · read-only IAM role</div>
+      </div>
+
+      <!-- LAYER 6 — Evaluator + Decision + 4 FM chips + Max Retry -->
+      <div class="node" data-id="evaluator" style="--node-accent:var(--L6);--node-border:color-mix(in oklch,var(--L6) 45%, var(--line));left:480px;top:1075px;width:205px;background:linear-gradient(180deg, var(--card), color-mix(in oklch, var(--L6-fill) 60%, var(--card)))">
+        <div class="nh"><span class="ni">EV</span><span class="nt">Evaluator</span></div>
+        <div class="nm">Claude Sonnet 4</div>
+        <div class="nb">
+          <span class="kk">semantic_correctness 35%</span>
+          <span class="kk">result_plausibility 25%</span>
+          <span class="kk">intent_alignment 25%</span>
+          <span class="kk">data_completeness 15%</span>
+          <br>→ clearance_score · failure_mode
+        </div>
+      </div>
+
+      <div class="decision" data-id="gate" style="left:800px;top:1115px;width:130px;height:120px">
+        <svg viewBox="0 0 130 120" preserveAspectRatio="none">
+          <polygon points="65,3 127,60 65,117 3,60" fill="color-mix(in oklch, var(--L6-fill) 80%, var(--card))" stroke="var(--L6)" stroke-width="2"/>
+        </svg>
+        <div class="dwrap">
+          <div class="dlabel">CHECK CLEARANCE<span class="ds">score ≥ 0.857?</span></div>
+        </div>
+      </div>
+
+      <!-- FM chips -->
+      <div class="fm-chip" data-id="fm1" style="left:195px;top:1280px">
+        <div class="fmt"><span class="fmcode">FM-1</span><span class="fmname">Bad SQL Semantics</span></div>
+        <div class="fmdesc">Wrong join, aggregate or filter logic.</div>
+        <div class="fmto">retry<span class="arr">→</span>NL2SQL (5.2) + error_context</div>
+      </div>
+      <div class="fm-chip" data-id="fm2" style="left:400px;top:1280px">
+        <div class="fmt"><span class="fmcode">FM-2</span><span class="fmname">Hallucinated Column</span></div>
+        <div class="fmdesc">Column or table not in schema.</div>
+        <div class="fmto">retry<span class="arr">→</span>Semantic (3.2) + strict_mode</div>
+      </div>
+      <div class="fm-chip" data-id="fm3" style="left:605px;top:1280px">
+        <div class="fmt"><span class="fmcode">FM-3</span><span class="fmname">Wrong Intent</span></div>
+        <div class="fmdesc">Actually a RAG question.</div>
+        <div class="fmto">retry<span class="arr">→</span>Classifier (2.2) + correction_hint</div>
+      </div>
+      <div class="fm-chip" data-id="fm4" style="left:810px;top:1280px">
+        <div class="fmt"><span class="fmcode">FM-4</span><span class="fmname">Empty Result</span></div>
+        <div class="fmdesc">Zero rows · implausible.</div>
+        <div class="fmto">retry<span class="arr">→</span>NL2SQL (5.2) + filter_relax</div>
+      </div>
+
+      <div class="node" data-id="maxretry" style="--node-accent:var(--escalate);--node-border:color-mix(in oklch,var(--escalate) 40%, var(--line));left:1320px;top:1140px;width:175px;background:color-mix(in oklch, var(--escalate) 6%, var(--card))">
+        <div class="nh"><span class="ni">MR</span><span class="nt">Max Retry Escalation</span></div>
+        <div class="nm">Lambda · trigger after 3</div>
+        <div class="nb">Surfaces trace + suggested restatement to underwriter UI</div>
+      </div>
+
+      <!-- LAYER 7 -->
+      <div class="node" data-id="responder" style="--node-accent:var(--L7);--node-border:color-mix(in oklch,var(--L7) 35%, var(--line));left:340px;top:1485px;width:215px">
+        <div class="nh"><span class="ni">RF</span><span class="nt">Response Formatter</span></div>
+        <div class="nm">Lambda</div>
+        <div class="nb">Narrative · table · chart spec · attaches clearance_score for transparency</div>
+      </div>
+      <div class="node" data-id="escalation" style="--node-accent:var(--escalate);--node-border:color-mix(in oklch,var(--escalate) 35%, var(--line));left:875px;top:1485px;width:215px">
+        <div class="nh"><span class="ni">EP</span><span class="nt">Escalation Presenter</span></div>
+        <div class="nm">Lambda</div>
+        <div class="nb">Friendly error · trace ID · suggested restatement</div>
+      </div>
+
+      <!-- ===================== EDGE LABELS ===================== -->
+      <div class="elabel" data-edge-label="flow" style="left:1000px;top:380px">SQL_METRIC</div>
+      <div class="elabel" data-edge-label="flow" style="left:760px;top:560px">enriched_intent</div>
+      <div class="elabel" data-edge-label="flow" style="left:740px;top:680px">semantic_context</div>
+      <div class="elabel" data-edge-label="flow" style="left:1060px;top:880px">fallback · LLM</div>
+      <div class="elabel happy" data-edge-label="happy" style="left:1240px;top:880px">llm SQL</div>
+      <div class="elabel happy" data-edge-label="happy" style="left:1245px;top:1003px">metricflow SQL</div>
+      <div class="elabel" data-edge-label="flow" style="left:1100px;top:990px">guardrail reject</div>
+      <div class="elabel happy" data-edge-label="happy" style="left:870px;top:1043px">resultset</div>
+      <div class="elabel happy" data-edge-label="happy" style="left:710px;top:1158px">evaluation</div>
+      <div class="elabel retry" data-edge-label="retry" style="left:715px;top:1240px">NO · score &lt; 0.857</div>
+      <div class="elabel escalate" data-edge-label="escalate" style="left:1145px;top:1180px">retries = 3</div>
+      <div class="elabel happy" data-edge-label="happy" style="left:1010px;top:1450px">YES</div>
+      <div class="elabel escalate" data-edge-label="escalate" style="left:1370px;top:1380px">escalation</div>
+      <div class="elabel happy" data-edge-label="happy" style="left:108px;top:540px">approved response</div>
+      <div class="elabel escalate" data-edge-label="escalate" style="left:1402px;top:540px">error + trace</div>
+
+    </div>
+  </div>
+
+  <!-- ===================== LEGEND ===================== -->
+  <div class="legend" aria-label="Legend">
+    <div class="legend-item">
+      <div class="legend-glyph"><svg viewBox="0 0 48 18"><line x1="2" y1="9" x2="46" y2="9" stroke="var(--happy)" stroke-width="2.4" stroke-linecap="round"/><polygon points="40,3 46,9 40,15" fill="var(--happy)"/></svg></div>
+      <div class="legend-text"><b>Happy path</b><span>clearance_score ≥ 0.857</span></div>
+    </div>
+    <div class="legend-item">
+      <div class="legend-glyph"><svg viewBox="0 0 48 18"><line x1="2" y1="9" x2="46" y2="9" stroke="var(--retry)" stroke-width="1.8" stroke-dasharray="5 4" stroke-linecap="round"/><polygon points="40,3 46,9 40,15" fill="var(--retry)"/></svg></div>
+      <div class="legend-text"><b>Retry feedback</b><span>score &lt; 0.857 · loops by failure_mode</span></div>
+    </div>
+    <div class="legend-item">
+      <div class="legend-glyph"><svg viewBox="0 0 48 18"><line x1="2" y1="9" x2="46" y2="9" stroke="var(--escalate)" stroke-width="2" stroke-linecap="round"/><polygon points="40,3 46,9 40,15" fill="var(--escalate)"/></svg></div>
+      <div class="legend-text"><b>Escalation</b><span>max retries exceeded · graceful surface</span></div>
+    </div>
+    <div class="legend-item">
+      <div class="legend-glyph"><svg viewBox="0 0 48 18"><line x1="2" y1="9" x2="46" y2="9" stroke="var(--stub)" stroke-width="1.6" stroke-dasharray="4 4" stroke-linecap="round"/><polygon points="40,3 46,9 40,15" fill="var(--stub)"/></svg></div>
+      <div class="legend-text"><b>Future phase stub</b><span>RAG, Graph, Agent paths · not active</span></div>
+    </div>
+  </div>
+
+  <div class="keyrow">
+    <span><b>Threshold</b> · clearance_score gate at 0.857</span>
+    <span><b>Retry budget</b> · max 3 attempts, 1.5× backoff</span>
+    <span><b>Failure modes</b> · FM-1 to FM-4 each route to a specific layer</span>
+    <span><b>Phase 1</b> · SQL_METRIC route only; RAG / Graph / Agent are stubs</span>
+  </div>
+</div>
+
+<!-- Detail panel -->
+<aside class="detail" id="detail" aria-hidden="true">
+  <button class="dx" id="dxBtn" aria-label="Close">×</button>
+  <div id="detailBody"></div>
+</aside>
+
+<script>
+/* ==================== Path-focus filter ==================== */
+const focusButtons = document.querySelectorAll('.filter-btn');
+const body = document.body;
+
+const pathDefs = {
+  happy: {
+    nodes: ['ui','apigw','preproc','orch','classifier','route','lora','semantic','mfrouter','nl2sql','guardrail','redshift','evaluator','gate','responder'],
+    edgeKinds: ['flow','happy']
+  },
+  retry: {
+    nodes: ['evaluator','gate','fm1','fm2','fm3','fm4','classifier','semantic','nl2sql','orch'],
+    edgeKinds: ['retry']
+  },
+  escalate: {
+    nodes: ['evaluator','gate','maxretry','escalation','ui'],
+    edgeKinds: ['escalate']
+  }
+};
+
+function applyFocus(mode){
+  // clear
+  document.querySelectorAll('.in-path').forEach(el=>el.classList.remove('in-path'));
+  if(mode==='all'){
+    body.removeAttribute('data-focus');
+    return;
+  }
+  body.setAttribute('data-focus', mode);
+  const def = pathDefs[mode];
+  if(!def) return;
+  // mark nodes
+  def.nodes.forEach(id=>{
+    const n = document.querySelector(`[data-id="${id}"]`);
+    if(n) n.classList.add('in-path');
+  });
+  // mark edges and labels
+  document.querySelectorAll('.edges path').forEach(p=>{
+    const k = p.getAttribute('data-edge') || '';
+    if(def.edgeKinds.some(kind=>k.includes(kind))) p.classList.add('in-path');
+  });
+  document.querySelectorAll('.elabel').forEach(l=>{
+    const k = l.getAttribute('data-edge-label') || '';
+    if(def.edgeKinds.some(kind=>k===kind || k.includes(kind))) l.classList.add('in-path');
+  });
+}
+
+focusButtons.forEach(btn=>{
+  btn.addEventListener('click',()=>{
+    focusButtons.forEach(b=>b.classList.remove('active'));
+    btn.classList.add('active');
+    applyFocus(btn.dataset.focus);
+  });
+});
+
+/* ==================== Detail panel ==================== */
+const detail = document.getElementById('detail');
+const detailBody = document.getElementById('detailBody');
+const dxBtn = document.getElementById('dxBtn');
+
+const nodeData = {
+  ui: {title:'Underwriter UI', meta:'Layer 0 · React / Next.js', body:'The underwriter-facing surface. Accepts natural-language queries, displays formatted responses with clearance score for transparency, and surfaces escalations with trace IDs when retries are exhausted.'},
+  apigw: {title:'API Gateway', meta:'Layer 1 · AWS API GW', body:'Entry point for all queries. Handles JWT-based authentication, per-user rate limiting, and request schema validation before forwarding to the preprocessor.'},
+  preproc: {title:'Query Preprocessor', meta:'Layer 1 · Lambda', body:'Normalises whitespace and casing, strips PII patterns, and attaches the underwriter session context (role, LOB scope, recent queries) to the request envelope.'},
+  orch: {title:'Workflow Orchestrator', meta:'Layer 2 · AWS Step Functions', body:'Coordinates the full pipeline as a state machine. Configured with max=3 retries and 1.5x exponential backoff. Receives structured failure feedback from the Evaluator and re-enters the appropriate layer with the correction hint attached.'},
+  classifier: {title:'Intent Classifier', meta:'Layer 2 · Claude Haiku', body:'Lightweight classification into SQL_METRIC, RAG, GRAPH, or AGENT. Emits an ambiguity_flag when confidence is low. Phase 1 only routes SQL_METRIC; the other intents target stubbed paths.'},
+  route: {title:'Route Selector', meta:'Layer 2 · Step Functions Choice', body:'Choice state that fans out the request based on the classifier output. SQL_METRIC continues into the SQL pipeline; RAG, GRAPH, AGENT terminate at stubs in v3.'},
+  lora: {title:'Environmental LoRA Expert', meta:'Layer 3 · SageMaker · Mistral-7B', body:'Domain-specialised adapter trained on Environmental LOB vocabulary. Maps colloquial entities (e.g. "spill", "remediation") to canonical schema terms and consults the Business Glossary for synonyms.'},
+  semantic: {title:'Semantic Layer Mapping', meta:'Layer 3 · Lambda + Cube.js', body:'Injects the Cube.js YAML manifest, applies the schema whitelist, and attaches the join graph the downstream LLM is allowed to traverse. Receives strict_mode=true on retry from FM-2.'},
+  glossary: {title:'Amazon Q Business Glossary', meta:'Layer 4', body:'Authoritative synonym index and disambiguation rule store. Example: "premium" disambiguates into GWP, NWP, or Earned. Consulted by both the LoRA Expert (during enrichment) and the Guardrail Engine (during validation).'},
+  mfrouter: {title:'MetricFlow Router', meta:'Layer 5 · dbt MetricFlow', body:'First attempts to satisfy the query from defined dbt metrics — resolves 70-80% of queries deterministically without invoking the LLM. Falls back to the NL2SQL Engine only for novel or complex shapes.'},
+  nl2sql: {title:'NL2SQL Engine', meta:'Layer 5 · Claude Sonnet 4 via Portkey', body:'Generates SQL when MetricFlow cannot. On retry, the Evaluator-supplied error_context (or filter_relax_hint) is prepended to the prompt so the model can correct itself rather than re-run blind.'},
+  guardrail: {title:'Guardrail Engine', meta:'Layer 5 · Lambda · 6 checks', body:'Static SQL validation: G1 column whitelist, G2 table whitelist, G3 join validity, G4 aggregate sanity, G5 filter sanity, G6 SQL injection. A reject sends the query directly to the Evaluator with the violated check attached.'},
+  redshift: {title:'Redshift Executor', meta:'Layer 5 · AWS Redshift', body:'Executes validated SQL against the gold env_lob schema using a read-only IAM role. Returns the resultset to the Evaluator for plausibility scoring.'},
+  evaluator: {title:'Evaluator', meta:'Layer 6 · Claude Sonnet 4 · NEW IN V3', body:'Scores the (query, SQL, resultset) triple on four weighted dimensions: semantic_correctness 35%, result_plausibility 25%, intent_alignment 25%, data_completeness 15%. Emits a clearance_score and, on failure, classifies into one of four failure_mode codes.'},
+  gate: {title:'Clearance Gate', meta:'Layer 6 · Threshold = 0.857', body:'Binary decision: pass to the Response Formatter, or hand off to the failure-mode router for a targeted retry. The threshold was tuned against the v3 calibration set.'},
+  fm1: {title:'FM-1 · Bad SQL Semantics', meta:'Failure mode · loops to NL2SQL (5.2)', body:'The SQL parsed and executed but expresses the wrong joins, aggregates, or filters. The Evaluator attaches an error_context describing the semantic mismatch and the NL2SQL Engine regenerates.'},
+  fm2: {title:'FM-2 · Hallucinated Column', meta:'Failure mode · loops to Semantic (3.2)', body:'A column or table referenced does not exist in the whitelisted schema. The Semantic Layer is re-run with strict_mode=true so the manifest is enforced more aggressively before regeneration.'},
+  fm3: {title:'FM-3 · Wrong Intent', meta:'Failure mode · loops to Classifier (2.2)', body:'The query was classified as SQL_METRIC but is actually a knowledge / RAG question. The Intent Classifier is re-invoked with a correction_hint pointing at the misclassification.'},
+  fm4: {title:'FM-4 · Empty Result', meta:'Failure mode · loops to NL2SQL (5.2)', body:'Zero rows returned where rows were expected. The NL2SQL Engine retries with a filter_relaxation_hint suggesting which predicates to widen.'},
+  maxretry: {title:'Max Retry Escalation', meta:'Layer 6 · Lambda', body:'Triggered when the Step Functions retry budget is exhausted (3 attempts). Captures the full trace, generates a suggested query restatement, and forwards both to the Escalation Presenter.'},
+  responder: {title:'Response Formatter', meta:'Layer 7 · Lambda', body:'Composes the final response: narrative summary, tabular result, and chart specification. Attaches the clearance_score so the underwriter sees the system\u2019s own confidence.'},
+  escalation: {title:'Escalation Presenter', meta:'Layer 7 · Lambda', body:'Surfaces a friendly error to the underwriter with the trace ID and a suggested restatement, so the human can recover the query without re-deriving it from scratch.'},
+  rag: {title:'RAG Path', meta:'Phase 2 stub · not active in v3', body:'Reserved route for retrieval-augmented knowledge questions. Will plug into the Route Selector once Phase 2 is delivered.'},
+  graph: {title:'Graph Path', meta:'Phase 3 stub · not active in v3', body:'Reserved route for graph-traversal queries (e.g. policy hierarchies, exposure networks). Phase 3 deliverable.'},
+  agent: {title:'Agent Path', meta:'Phase 4 stub · not active in v3', body:'Reserved route for multi-step agentic workflows (e.g. quote generation, multi-document synthesis). Phase 4 deliverable.'}
+};
+
+document.querySelectorAll('[data-id]').forEach(el=>{
+  el.addEventListener('click',e=>{
+    const id = el.dataset.id;
+    const d = nodeData[id];
+    if(!d) return;
+    detailBody.innerHTML = `
+      <div class="dm">${d.meta}</div>
+      <h3>${d.title}</h3>
+      <div class="dbody">${d.body}</div>
+    `;
+    detail.classList.add('open');
+    detail.setAttribute('aria-hidden','false');
+    e.stopPropagation();
+  });
+});
+
+dxBtn.addEventListener('click',()=>{
+  detail.classList.remove('open');
+  detail.setAttribute('aria-hidden','true');
+});
+
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'){
+    detail.classList.remove('open');
+    detail.setAttribute('aria-hidden','true');
+    focusButtons.forEach(b=>b.classList.remove('active'));
+    focusButtons[0].classList.add('active');
+    applyFocus('all');
+  }
+});
+
+document.addEventListener('click',e=>{
+  if(!detail.contains(e.target) && !e.target.closest('[data-id]')){
+    detail.classList.remove('open');
+    detail.setAttribute('aria-hidden','true');
+  }
+});
+</script>
+
+</body>
+</html>
